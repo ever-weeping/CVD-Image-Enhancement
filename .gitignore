@@ -34,3 +34,9 @@ artifacts/
 
 # Baseline upstream code & weights (no license for redistribution; see docs/BASELINES_zh.md Sec.5)
 baselines/_external/
+
+# Lab-derived numeric data for baselines (public-repo discipline; copy onto each machine via scp)
+baselines/data/
+
+# Transfer archives (duplicates of tracked dirs; keep out of git)
+*.zip

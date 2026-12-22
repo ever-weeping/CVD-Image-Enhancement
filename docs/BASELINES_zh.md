@@ -14,6 +14,7 @@
 | 1 | **Gillooly25** (WACV25, cvd_vit) | 无训练逐图优化 (DINO 注意力) | 上游码 pin commit + 我方适配层 | 接入 ~1 人日 + GPU 逐图 200 步 ×1753×2轴×2版 | ⏸ 挂起，**是否纳入对比暂定**（用户 2026-11-24：待线下审上游无 license 码后再定） |
 | 2 | **Hassan19** | 闭式/全局色度族 | 全自实现（无官方码） | 2–3 人日（估），CPU | ✅ 全量完成（β1–4×双光域×双轴 8 组合，2026-11-24 晨，见 §7） |
 | 3 | **Zhou24** | B 快速硬约束族（Huang22 母体，替代 Zhu22） | **移植用户 2025-07 人工审过的复现码**（`/Volumes/sea_disk/颜色与视觉实验室/zhou_method/`，只读、不入 git）+ 协议化改造 | 大幅省于人日估算，CPU | ✅ 全量完成（双轴×双光域 4 路，2026-11-24 晨，见 §7；移植验收见 4.3） |
+| 4 | **Yang08** (EURASIP08 Part II，经典逆矩阵补偿) | 闭式/全局色度族（纯 3×3 逆补偿，零自然度约束） | 自实现 Eq.2 管线 + 移植实验室内复现管线产出的矩阵（Yaguchi 法锥体 fundamental，数值核验完成，见 §4.4） | ≈0（单矩阵乘/图） | ✅ 模块+自检完成（2026-11-25）；**是否进主对比表待定**（用户："太旧了，最后也不一定对比，先放过去"） |
 | — | **chen** (NCAA24) | C 学习 amortized | 复现 v3 已完成，数字直接进表 | 0 | ✅ 可用 |
 | — | 我方 method (linearized α 族) | — | 已完成 | 0 | ✅ 可用 |
 
@@ -110,6 +111,40 @@
   遮掩。**
 - 耗时：256×256 warm 1.5–2 s/图，全量 1753×2 轴 ≈ 2 小时（单进程 CPU）。
 
+### 4.4 Yang08（笔记 yang-compensation-eurasiip2008；矩阵来源=实验室内复现产物，2026-11-25 盘点并数值交叉校验）
+
+**三处用户提供的代码/矩阵盘点结论**（校验脚本 /tmp/yang_check/，2026-11-25）：
+- `/Volumes/sea_disk/颜色与视觉实验室/图像增强算法改进方法2/`（MATLAB，.mat 2023-06）：
+  `YangModi.m` 按论文 Part I Eq.3-9 谱积分管线（'data file.xlsx' B5:GT7 正常锥体
+  fundamental + B15:GT17 显示发射谱，2nm 网格 400-800nm，行归一化白→L=M=S=1）生成
+  Nmatrix / Pmatrix1-14 / Dmatrix1-14 + 二色矩阵 Promatrix/Deumatrix；异常锥体
+  fundamental PAconefunda/DAconefunda 共 15 列（第 1 列是波长轴非数据，第 2-15 列=14 档），
+  readme 自述"**用 Yaguchi 的方法生成 cone fundamental**"→ 锥体模型非论文原文的
+  Smith&Pokorny/DeMarco。Nmatrix 经我方按光谱独立重积分复核一致（max diff 5.6e-17）。
+  `YangImageEnhance.m` = 逆补偿 a=A\N（≡inv(A)·N，即 Part II Eq.2）但 **γ 域直乘**
+  （sRGB 线性化代码整段被注释）；`YangImageModi.m` = 二色模拟（线性化正常）。
+- `/Volumes/sea_disk/Yangmatrix/` 与 `/Volumes/sea_disk/Yang/data/`（xls，20 档，2023-09）：
+  **另一套矩阵**——Nmatrix 与 .mat 完全相同，但 P/D 各档数值与 14 档 .mat 全不相同
+  （max diff 0.02-0.04），且不等于夹内任何脚本的输出；生成脚本缺失 → **来源不明**。
+  Dmatrix1-3 的 M 行整行 NaN（不可用，SVD 不收敛）。两目录除 Dmatrix1.xls 字节不同外
+  数值完全一致（D1 双方读出均 NaN）。**不采用**。
+- `/Volumes/sea_disk/Yang/YangImageEnhance.py`（2025-11）：用 20 档 xls + **hue-aware
+  逐像素混合补偿**（色相 30-150° 全补偿、其余 0.3 倍、全局 blend 0.8）→ 改进实验，
+  非复现。`build_yang_matrices.py`（2025-11）另起炉灶：标准 sRGB/D65 矩阵 +
+  (1-s)L+sM 行插值（s=0.05..0.952，20 档，Machado 式近似），且**保存的是补偿矩阵本身**，
+  与 YangImageEnhance.py"读 A 再算 inv(A)@N"的约定语义不兼容（接入会双重求逆）。
+  两者均不作基线来源，仅存档记录。
+
+| 欠定点 | 默认 | 理由 | 敏感性 | 声明 |
+|---|---|---|---|---|
+| 锥体模型 | Yaguchi 法锥体 fundamental（实验室 14 档 .mat 矩阵数值移植进 `baselines/data/yang08_matrices.json`，不入 git，§5） | 唯一来源完全可溯的一套（生成脚本+光谱数据俱在，Nmatrix 数值复核通过）；论文原文 Smith&Pokorny/DeMarco 谱数据无离线来源 | 暂无；若需论文严格口径须数字化 DeMarco 1992 谱重建矩阵 | 声明"复现矩阵用 Yaguchi 法锥体 fundamental，非论文原谱模型" |
+| 档位网格 | 14 经验档，默认 level=14（最强档） | 论文原生 MPEG-21 n∈0.1–0.9（Δλ=20n nm）9 档无法由该矩阵组还原；Δλ 峰值估计（argmax±1nm）protan 0–19nm / deutan 0–22nm，网格不均匀且非严格单调（protan 档 8-10 为 15,13,14nm） | --param level=X 扫档 | 不得写"原文第 n 档"；档义以我方 Δλ 估计为准 |
+| severity 覆盖 | 仅异常三色 | 论文自认 n=1.0（二色）不适用（T_anomalous 奇异，逆不存在）；评估端点 machado s1.0 → 本基线所有档**系统性欠补偿** | 无 | limitation 声明欠补偿 |
+| 光域（论文全文零语句） | linearized | 矩阵由光谱积分导出，物理上应作用线性光；与我方线性化主线一致 | gamma 直通变体（忠实实验室 MATLAB 版实际跑法） | 双版并报，并入"全社区不指明光域"证据链；自检实测敏感性温和（色条 MSE 0.0017/0.0026） |
+| 越界处理 | clip 到 [0,1] | 论文仅验证补偿后 primaries 在 CRT 色域内（Part II Table 4），图像内容出域零语句 | 记录 clip 比例（自检：色条图 level14 达 protan 41.7% / deutan 45.8%——逆补偿高出域为方法属性） | 声明 clip |
+| level=1 非恒等 | 照旧 | 实验室管线"正常"fundamental（data file）与 Yaguchi 零位移曲线不一致（Pmatrix1≠Nmatrix） | 无 | 如实记录 |
+| 是否进主表 | **待定**（模块已就绪，未 smoke） | 用户 2026-11-25："太旧了，最后也不一定对比，先放过去" | — | 待用户拍板 |
+
 ## 5. 代码布局与 git 纪律
 
 ```
@@ -119,7 +154,10 @@ baselines/
 │   ├── __init__.py      # 动态注册：<name>.py 暴露 recolor(inp, axis, **params) + DEFAULTS + selftest()
 │   ├── gillooly.py      # 适配层：调 baselines/_external 上游码
 │   ├── hassan19.py      # 自实现
-│   └── zhou24.py        # 自实现
+│   ├── zhou24.py        # 自实现
+│   └── yang08.py        # 自实现 Eq.2 管线；矩阵数值不内嵌，从 ../data/ 读取（§4.4）
+├── data/                # .gitignore 排除：实验室产出的数值数据，须逐机 scp 单独拷贝
+│   └── yang08_matrices.json   # T_normal + 双轴×14 档矩阵（Yaguchi 法锥体 fundamental，来源见 §4.4）
 ├── UPSTREAM.json        # 外部码 provenance：url+commit+license 状态+获取命令
 └── _external/           # 上游 clone + DINO 权重，.gitignore 排除，永不入库
 ```
@@ -190,3 +228,9 @@ chen=author），我方=linearized；光域敏感性全表进附录。理由见�
 - 2026-11-24 用户拍板：① 主表口径=基线忠实口径+我方 linearized（已写入 §7）；
   ② zhou24_paper_literal.py 删除（本 commit 执行）；③ Gillooly 是否纳入对比暂定，
   继续挂起；④ 术语规范：弃用"台账"，统一称"欠定记录表"（用户偏好，全文档已替换）。
+- 2026-11-25：Yang08 入库（用户提供三处代码/矩阵，数值交叉校验后裁决来源，见 §4.4）：
+  baselines/methods/yang08.py 完成，自检 A/B 档全过（仿真-补偿严格互逆 5.6e-16、
+  MATLAB mldivide 等价、补偿强度随 level 单调、12 组合范围/dtype 健全）；矩阵取
+  实验室 YangModi.m 管线 14 档 .mat（Nmatrix 重积分复核 5.6e-17），20 档 xls 来源不明
+  且 D1-3 NaN 弃用，Yang/*.py 判为 hue-aware 改进实验非复现。**未 smoke、未全量**，
+  是否进主对比表待用户拍板。
